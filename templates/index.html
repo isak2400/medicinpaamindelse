@@ -4,12 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Medicinpåmindelse</title>
+
     <style>
         body {
             font-family: Arial, sans-serif;
             max-width: 900px;
             margin: 40px auto;
             padding: 0 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        input, button {
+            padding: 10px;
+            font: inherit;
+        }
+
+        form {
+            margin-bottom: 30px;
         }
 
         table {
@@ -28,12 +43,35 @@
         }
     </style>
 </head>
+
 <body>
     <h1>Medicinpåmindelse</h1>
-    <h2>Seneste sensorhændelser</h2>
 
+    <form id="login-form">
+        <h2>Login til hjemmeplejen</h2>
+
+        <p>
+            <label for="username">Brugernavn</label>
+            <input id="username" autocomplete="username" required>
+        </p>
+
+        <p>
+            <label for="password">Adgangskode</label>
+            <input
+                id="password"
+                type="password"
+                autocomplete="current-password"
+                required
+            >
+        </p>
+
+        <button id="login-button" type="submit">Log ind</button>
+        <p id="login-status" role="status"></p>
+    </form>
+
+    <h2>Seneste sensorhændelser</h2>
     <p>Sensorværdier viser aktivitet og bekræfter ikke medicinindtag.</p>
-    <p id="status">Henter data...</p>
+    <p id="status" role="status">Log ind for at se sensorhændelser.</p>
 
     <table>
         <thead>
@@ -48,18 +86,94 @@
     </table>
 
     <script>
-        async function hentHaendelser() {
-            const status = document.getElementById("status");
+        let token = "";
+        let henter = false;
+
+        const loginForm = document.getElementById("login-form");
+        const loginButton = document.getElementById("login-button");
+        const loginStatus = document.getElementById("login-status");
+        const status = document.getElementById("status");
+        const tabel = document.getElementById("haendelser");
+
+        loginForm.addEventListener("submit", async function (event) {
+            event.preventDefault();
+
+            if (henter) {
+                loginStatus.textContent = "Vent, mens data hentes.";
+                return;
+            }
+
+            token = "";
+            tabel.replaceChildren();
+            status.textContent = "Log ind for at se sensorhændelser.";
+            loginStatus.textContent = "Logger ind...";
+            loginButton.disabled = true;
 
             try {
-                const svar = await fetch("/api/events");
+                const svar = await fetch("/api/login", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: document.getElementById("username").value,
+                        password: document.getElementById("password").value
+                    })
+                });
+
+                const data = await svar.json();
+
+                if (!svar.ok) {
+                    loginStatus.textContent =
+                        data.error || "Login mislykkedes.";
+                    return;
+                }
+
+                if (!data.access_token) {
+                    throw new Error("Serveren returnerede ikke et token");
+                }
+
+                token = data.access_token;
+                loginStatus.textContent = "Du er logget ind.";
+
+                await hentHaendelser();
+            } catch (fejl) {
+                loginStatus.textContent = "Kunne ikke gennemføre login.";
+            } finally {
+                document.getElementById("password").value = "";
+                loginButton.disabled = false;
+            }
+        });
+
+        async function hentHaendelser() {
+            if (!token || henter) {
+                return;
+            }
+
+            henter = true;
+
+            try {
+                const svar = await fetch("/api/events", {
+                    headers: {
+                        "Authorization": "Bearer " + token
+                    },
+                    cache: "no-store"
+                });
+
+                if (svar.status === 401) {
+                    token = "";
+                    tabel.replaceChildren();
+                    loginStatus.textContent = "Log ind igen.";
+                    status.textContent =
+                        "Tokenet er ugyldigt eller udløbet.";
+                    return;
+                }
 
                 if (!svar.ok) {
                     throw new Error("API'et kunne ikke hente data");
                 }
 
                 const data = await svar.json();
-                const tabel = document.getElementById("haendelser");
                 tabel.replaceChildren();
 
                 for (const haendelse of data) {
@@ -69,20 +183,22 @@
                     raekke.insertCell().textContent = haendelse.sensor_id;
                     raekke.insertCell().textContent = haendelse.value;
                     raekke.insertCell().textContent =
-                        new Date(haendelse.received_at).toLocaleString("da-DK");
+                        new Date(haendelse.received_at)
+                            .toLocaleString("da-DK");
                 }
 
                 status.textContent = data.length === 0
                     ? "Der er endnu ingen hændelser."
                     : "Viser de seneste hændelser. Opdateres automatisk.";
             } catch (fejl) {
-                status.textContent = "Kunne ikke hente data fra serveren.";
+                status.textContent =
+                    "Kunne ikke hente nye data. Tabellen kan være forældet.";
             } finally {
-                setTimeout(hentHaendelser, 3000);
+                henter = false;
             }
         }
 
-        hentHaendelser();
+        setInterval(hentHaendelser, 3000);
     </script>
 </body>
 </html>

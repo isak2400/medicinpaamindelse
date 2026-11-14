@@ -1,5 +1,9 @@
 import re
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
 
+from werkzeug.security import check_password_hash
 import psycopg
 from flask import Flask, jsonify, request, render_template
 
@@ -53,6 +57,15 @@ def gem_sensorhaendelse():
     return jsonify(id=resultat[0], status="gemt"), 201
 @app.get("/api/events")
 def hent_sensorhaendelser():
+    authorization = request.headers.get("Authorization", "").split()
+
+    if len(authorization) != 2 or authorization[0].lower() != "bearer":
+        return jsonify(error="Bearer Token mangler"), 401
+
+    token_hash = hashlib.sha256(
+        authorization[1].encode("utf-8")
+    ).hexdigest()
+
     try:
         with psycopg.connect(
             host="localhost",
@@ -60,6 +73,19 @@ def hent_sensorhaendelser():
             user="medicin_app",
             connect_timeout=5,
         ) as forbindelse:
+            gyldigt_token = forbindelse.execute(
+                """
+                SELECT user_id
+                FROM access_tokens
+                WHERE token_hash = %s
+                  AND expires_at > CURRENT_TIMESTAMP
+                """,
+                (token_hash,),
+            ).fetchone()
+
+            if gyldigt_token is None:
+                return jsonify(error="Token er ugyldigt eller udløbet"), 401
+
             raekker = forbindelse.execute(
                 """
                 SELECT id, sensor_id, value, received_at
@@ -82,6 +108,110 @@ def hent_sensorhaendelser():
         }
         for raekke in raekker
     ])
+@app.post("/api/login")
+def login():
+    data = request.get_json(silent=True)
 
+    if not isinstance(data, dict):
+        return jsonify(error="Send login som JSON"), 400
+
+    username = data.get("username")
+    password = data.get("password")
+
+    if not isinstance(username, str) or not isinstance(password, str):
+        return jsonify(error="Brugernavn og adgangskode mangler"), 400
+
+    try:
+        with psycopg.connect(
+            host="localhost",
+            dbname="medicinpaamindelse",
+            user="medicin_app",
+            connect_timeout=5,
+        ) as forbindelse:
+            bruger = forbindelse.execute(
+                "SELECT id, password_hash FROM users WHERE username = %s",
+                (username,),
+            ).fetchone()
+
+            if bruger is None:
+                return jsonify(error="Forkert brugernavn eller adgangskode"), 401
+
+            if not check_password_hash(bruger[1], password):
+                return jsonify(error="Forkert brugernavn eller adgangskode"), 401
+
+            token = secrets.token_urlsafe(32)
+            token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+            expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+
+            forbindelse.execute(
+                """
+                INSERT INTO access_tokens (token_hash, user_id, expires_at)
+                VALUES (%s, %s, %s)
+                """,
+                (token_hash, bruger[0], expires_at),
+            )
+
+    except psycopg.Error:
+        app.logger.exception("Databasefejl ved login")
+        return jsonify(error="Login kunne ikke gennemføres"), 503
+
+    svar = jsonify(
+        access_token=token,
+        token_type="Bearer",
+        expires_in=3600,
+    )
+    svar.headers["Cache-Control"] = "no-store"
+    return svar
+@app.get("/api/admin/users")
+def vis_brugere():
+    authorization = request.headers.get("Authorization", "").split()
+
+    if len(authorization) != 2 or authorization[0].lower() != "bearer":
+        return jsonify(error="Bearer Token mangler"), 401
+
+    token_hash = hashlib.sha256(
+        authorization[1].encode("utf-8")
+    ).hexdigest()
+
+    try:
+        with psycopg.connect(
+            host="localhost",
+            dbname="medicinpaamindelse",
+            user="medicin_app",
+            connect_timeout=5,
+        ) as forbindelse:
+            bruger = forbindelse.execute(
+                """
+                SELECT users.role
+                FROM access_tokens
+                JOIN users ON users.id = access_tokens.user_id
+                WHERE access_tokens.token_hash = %s
+                  AND access_tokens.expires_at > CURRENT_TIMESTAMP
+                """,
+                (token_hash,),
+            ).fetchone()
+
+            if bruger is None:
+                return jsonify(error="Token er ugyldigt eller udløbet"), 401
+
+            if bruger[0] != "administrator":
+                return jsonify(error="Kun administrator har adgang"), 403
+
+            brugere = forbindelse.execute(
+                "SELECT id, username, role FROM users ORDER BY id"
+            ).fetchall()
+
+    except psycopg.Error:
+        app.logger.exception("Databasefejl")
+        return jsonify(error="Brugerne kunne ikke hentes"), 503
+
+    return jsonify([
+        {
+            "id": bruger[0],
+            "username": bruger[1],
+            "role": bruger[2],
+        }
+        for bruger in brugere
+    ])
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000, debug=False)
