@@ -1,6 +1,8 @@
 import re
 import hashlib
 import secrets
+from threading import Event, Thread
+from paamindelser import koer_paamindelser
 from datetime import datetime, timedelta, timezone
 
 from werkzeug.security import check_password_hash
@@ -213,5 +215,88 @@ def vis_brugere():
         }
         for bruger in brugere
     ])
+@app.post("/api/reminders")
+def opret_paamindelse():
+    authorization = request.headers.get("Authorization", "").split()
+
+    if len(authorization) != 2 or authorization[0].lower() != "bearer":
+        return jsonify(error="Bearer Token mangler"), 401
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify(error="Send data som JSON"), 400
+
+    tidspunkt_tekst = data.get("scheduled_at")
+
+    if not isinstance(tidspunkt_tekst, str):
+        return jsonify(error="Medicinens tidspunkt mangler"), 400
+
+    try:
+        tidspunkt = datetime.fromisoformat(tidspunkt_tekst)
+    except ValueError:
+        return jsonify(error="Ugyldigt tidspunkt"), 400
+
+    if tidspunkt.tzinfo is None:
+        return jsonify(error="Tidspunktet skal indeholde tidszone"), 400
+
+    if tidspunkt <= datetime.now(timezone.utc):
+        return jsonify(error="Vælg et tidspunkt i fremtiden"), 400
+
+    token_hash = hashlib.sha256(
+        authorization[1].encode("utf-8")
+    ).hexdigest()
+
+    try:
+        with psycopg.connect(
+            host="localhost",
+            dbname="medicinpaamindelse",
+            user="medicin_app",
+            connect_timeout=5,
+        ) as forbindelse:
+            bruger = forbindelse.execute(
+                """
+                SELECT user_id
+                FROM access_tokens
+                WHERE token_hash = %s
+                  AND expires_at > CURRENT_TIMESTAMP
+                """,
+                (token_hash,),
+            ).fetchone()
+
+            if bruger is None:
+                return jsonify(error="Token er ugyldigt eller udløbet"), 401
+
+            paamindelse = forbindelse.execute(
+                """
+                INSERT INTO reminders (scheduled_at, created_by)
+                VALUES (%s, %s)
+                RETURNING id
+                """,
+                (tidspunkt, bruger[0]),
+            ).fetchone()
+
+    except psycopg.Error:
+        app.logger.exception("Databasefejl ved oprettelse af påmindelse")
+        return jsonify(error="Påmindelsen kunne ikke gemmes"), 503
+
+    return jsonify(
+        id=paamindelse[0],
+        scheduled_at=tidspunkt.isoformat(),
+        status="planlagt",
+    ), 201
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    stop = Event()
+    traad = Thread(target=koer_paamindelser, args=(stop,))
+    traad.start()
+
+    try:
+        app.run(
+            host="127.0.0.1",
+            port=5000,
+            debug=False,
+            use_reloader=False,
+        )
+    finally:
+        stop.set()
+        traad.join()
