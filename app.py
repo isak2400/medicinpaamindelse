@@ -1,6 +1,7 @@
 import re
 import hashlib
 import secrets
+from sensor_reader import koer_sensorlaeser
 from threading import Event, Thread
 from paamindelser import koer_paamindelser
 from datetime import datetime, timedelta, timezone
@@ -287,7 +288,19 @@ def opret_paamindelse():
     ), 201
 if __name__ == "__main__":
     stop = Event()
-    traad = Thread(target=koer_paamindelser, args=(stop,))
+
+    usb_traad = Thread(
+        target=koer_sensorlaeser,
+        args=(stop,),
+        name="USB",
+    )
+    traad = Thread(
+        target=koer_paamindelser,
+        args=(stop,),
+        name="Paamindelser",
+    )
+
+    usb_traad.start()
     traad.start()
 
     try:
@@ -299,4 +312,5 @@ if __name__ == "__main__":
         )
     finally:
         stop.set()
+        usb_traad.join()
         traad.join()

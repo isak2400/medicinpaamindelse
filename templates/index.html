@@ -69,6 +69,21 @@
         <p id="login-status" role="status"></p>
     </form>
 
+    <form id="reminder-form">
+        <h2>Medicinpåmindelse til testborgeren</h2>
+
+        <p>
+            <label for="medicintid">Aftalt dato og tidspunkt</label>
+            <input id="medicintid" type="datetime-local" required>
+        </p>
+
+        <button id="reminder-button" type="submit">
+            Gem påmindelse
+        </button>
+
+        <p id="reminder-status" role="status"></p>
+    </form>
+
     <h2>Seneste sensorhændelser</h2>
     <p>Sensorværdier viser aktivitet og bekræfter ikke medicinindtag.</p>
     <p id="status" role="status">Log ind for at se sensorhændelser.</p>
@@ -78,7 +93,7 @@
             <tr>
                 <th>ID</th>
                 <th>Sensor</th>
-                <th>Værdi</th>
+                <th>Tilstand</th>
                 <th>Modtaget</th>
             </tr>
         </thead>
@@ -94,18 +109,29 @@
         const loginStatus = document.getElementById("login-status");
         const status = document.getElementById("status");
         const tabel = document.getElementById("haendelser");
+        const reminderForm = document.getElementById("reminder-form");
+        const reminderButton = document.getElementById("reminder-button");
+        const reminderStatus = document.getElementById("reminder-status");
+
+        function kraevNytLogin() {
+            token = "";
+            tabel.replaceChildren();
+            loginStatus.textContent = "Log ind igen.";
+            status.textContent = "Tokenet er ugyldigt eller udløbet.";
+        }
 
         loginForm.addEventListener("submit", async function (event) {
             event.preventDefault();
 
-            if (henter) {
-                loginStatus.textContent = "Vent, mens data hentes.";
+            if (henter || reminderButton.disabled) {
+                loginStatus.textContent = "Vent, mens forespørgslen afsluttes.";
                 return;
             }
 
             token = "";
             tabel.replaceChildren();
             status.textContent = "Log ind for at se sensorhændelser.";
+            reminderStatus.textContent = "";
             loginStatus.textContent = "Logger ind...";
             loginButton.disabled = true;
 
@@ -161,11 +187,7 @@
                 });
 
                 if (svar.status === 401) {
-                    token = "";
-                    tabel.replaceChildren();
-                    loginStatus.textContent = "Log ind igen.";
-                    status.textContent =
-                        "Tokenet er ugyldigt eller udløbet.";
+                    kraevNytLogin();
                     return;
                 }
 
@@ -181,7 +203,17 @@
 
                     raekke.insertCell().textContent = haendelse.id;
                     raekke.insertCell().textContent = haendelse.sensor_id;
-                    raekke.insertCell().textContent = haendelse.value;
+                    let tekst = haendelse.value;
+
+if (haendelse.sensor_id === "REED-01") {
+    tekst = haendelse.value === 0 ? "Låg lukket" : "Låg åbent";
+} else if (haendelse.sensor_id === "AFSTAND-01") {
+    tekst = haendelse.value === 0
+        ? "Beholder på plads"
+        : "Beholder fjernet";
+}
+
+raekke.insertCell().textContent = tekst;
                     raekke.insertCell().textContent =
                         new Date(haendelse.received_at)
                             .toLocaleString("da-DK");
@@ -197,6 +229,58 @@
                 henter = false;
             }
         }
+
+        reminderForm.addEventListener("submit", async function (event) {
+            event.preventDefault();
+
+            if (!token) {
+                reminderStatus.textContent = "Log ind først.";
+                return;
+            }
+
+            reminderButton.disabled = true;
+            reminderStatus.textContent = "Gemmer påmindelsen...";
+
+            try {
+                const tidspunkt = new Date(
+                    document.getElementById("medicintid").value
+                ).toISOString();
+
+                const svar = await fetch("/api/reminders", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer " + token
+                    },
+                    body: JSON.stringify({
+                        scheduled_at: tidspunkt
+                    })
+                });
+
+                const data = await svar.json();
+
+                if (svar.status === 401) {
+                    kraevNytLogin();
+                }
+
+                if (!svar.ok) {
+                    reminderStatus.textContent =
+                        data.error || "Påmindelsen kunne ikke gemmes.";
+                    return;
+                }
+
+                reminderStatus.textContent = "Påmindelse gemt til " +
+                    new Date(data.scheduled_at).toLocaleString("da-DK");
+
+                reminderForm.reset();
+            } catch (fejl) {
+                reminderStatus.textContent =
+                    "Kunne ikke gennemføre gemningen. Kontrollér oversigten " +
+                    "i databasen, før du prøver igen.";
+            } finally {
+                reminderButton.disabled = false;
+            }
+        });
 
         setInterval(hentHaendelser, 3000);
     </script>

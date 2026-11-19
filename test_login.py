@@ -34,3 +34,14 @@ if svar.status_code == 200:
 
 else:
     print("Fejl:", data.get("error"))
+if svar.status_code == 200:
+    events_svar = requests.get(
+        "http://127.0.0.1:5000/api/events",
+        headers={"Authorization": "Bearer " + data["access_token"]},
+        timeout=5,
+    )
+
+    print("Sensorhændelser, HTTP-status:", events_svar.status_code)
+
+    if not events_svar.ok:
+        print(events_svar.text)
