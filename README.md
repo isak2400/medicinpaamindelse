@@ -82,7 +82,7 @@ Hjemmesiden viser de seneste 20 hændelser. Den viser tilstande, ikke centimeter
 | `database/schema.sql` | Den oprindelige, endnu ufuldstændige databasestruktur |
 | `usb_status.sql` | Tilføjer statuskolonner til eksisterende påmindelsestabel |
 | `alarm_stop.sql` | Tilføjer afslutningsstatus og bevarer tidligere afsluttede testpåmindelser |
-| `backup-test.sh` | Bash-test af filoverførsel med rsync over SSH |
+| `backup-medicin-db.sh` | Tager backup af PostgreSQL-databasen på Raspberry Pi og sender dumpfilen til backupserveren med rsync over SSH |
 
 ## Opstart på den eksisterende Raspberry Pi
 
@@ -257,10 +257,18 @@ Følgende skal færdiggøres eller bekræftes før aflevering:
 - Projektnetværk med to routere/MLS, OSPF, VLAN, faste adresser og sikkerhedstiltag.
 - Linux-hardening, rettigheder, logging, firewall og automatisk opstart.
 - HTTPS og vurdering af enhedsgodkendelse.
-- Automatisk PostgreSQL-backup til en anden enhed på et andet netværk og en gendannelsestest.
 - Sluttest i kabinetter og opdateret rapport/testlog.
 
-Netværk og Linux er under udarbejdelse. `backup-test.sh` afprøver rsync-overførsel
-af en testmappe til `192.168.40.10`; scriptet laver ikke i sig selv et PostgreSQL-dump
-og dokumenterer ikke en afprøvet databasegendannelse. Kravene markeres først færdige,
+Netværk og Linux er under udarbejdelse. Kravene markeres først færdige,
 når de er gennemført og dokumenteret.
+
+## Automatisk databasebackup
+
+Cron kører `backup-medicin-db.sh` dagligt kl. 15.00 på Raspberry Pi'en. Scriptet
+tager backup af PostgreSQL-databasen `medicinpaamindelse` med `pg_dump`, gemmer
+dumpfilen i `/home/isak/db-backups/` og overfører den med `rsync` over SSH til
+backupserveren på `192.168.40.10`. Cron skriver til `/home/isak/db-backups/cron-backup.log`.
+
+Den 26. november 2026 hentede vi den automatiske backup fra kl. 15.00 på
+backupserveren og gendannede den i en separat testdatabase på Pi'en.
+Efter gendannelsen kunne vi læse 569 rækker i tabellen `sensor_events`.
