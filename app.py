@@ -60,6 +60,7 @@ def gem_sensorhaendelse():
     return jsonify(id=resultat[0], status="gemt"), 201
 @app.get("/api/events")
 def hent_sensorhaendelser():
+    med_opsummering = request.args.get("opsummering") == "1"
     authorization = request.headers.get("Authorization", "").split()
 
     if len(authorization) != 2 or authorization[0].lower() != "bearer":
@@ -98,11 +99,22 @@ def hent_sensorhaendelser():
                 """
             ).fetchall()
 
+            if med_opsummering:
+                opsummering = forbindelse.execute(
+                    """
+                    SELECT sensor_id, COUNT(*) AS antal_haendelser
+                    FROM sensor_events
+                    GROUP BY sensor_id
+                    HAVING COUNT(*) >= 2
+                    ORDER BY antal_haendelser DESC, sensor_id
+                    """
+                ).fetchall()
+
     except psycopg.Error:
         app.logger.exception("Databasefejl")
         return jsonify(error="Hændelserne kunne ikke hentes"), 503
 
-    return jsonify([
+    haendelser = [
         {
             "id": raekke[0],
             "sensor_id": raekke[1],
@@ -110,7 +122,18 @@ def hent_sensorhaendelser():
             "received_at": raekke[3].isoformat(),
         }
         for raekke in raekker
-    ])
+    ]
+
+    if med_opsummering:
+        return jsonify(
+            haendelser=haendelser,
+            sensoropsummering=[
+                {"sensor_id": sensor_id, "antal_haendelser": antal}
+                for sensor_id, antal in opsummering
+            ],
+        )
+
+    return jsonify(haendelser)
 @app.post("/api/login")
 def login():
     data = request.get_json(silent=True)

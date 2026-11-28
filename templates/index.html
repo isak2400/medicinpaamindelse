@@ -84,6 +84,20 @@
         <p id="reminder-status" role="status"></p>
     </form>
 
+    <section id="sensoropsummering" hidden>
+        <h2>Sensoropsummering</h2>
+        <p>Sensorer med mindst to registrerede hændelser.</p>
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">Sensor</th>
+                    <th scope="col">Antal registrerede hændelser</th>
+                </tr>
+            </thead>
+            <tbody id="sensorantal"></tbody>
+        </table>
+    </section>
+
     <h2>Seneste sensorhændelser</h2>
     <p>Sensorværdier viser aktivitet og bekræfter ikke medicinindtag.</p>
     <p id="status" role="status">Log ind for at se sensorhændelser.</p>
@@ -109,6 +123,8 @@
         const loginStatus = document.getElementById("login-status");
         const status = document.getElementById("status");
         const tabel = document.getElementById("haendelser");
+        const opsummering = document.getElementById("sensoropsummering");
+        const sensorantal = document.getElementById("sensorantal");
         const reminderForm = document.getElementById("reminder-form");
         const reminderButton = document.getElementById("reminder-button");
         const reminderStatus = document.getElementById("reminder-status");
@@ -116,6 +132,8 @@
         function kraevNytLogin() {
             token = "";
             tabel.replaceChildren();
+            opsummering.hidden = true;
+            sensorantal.replaceChildren();
             loginStatus.textContent = "Log ind igen.";
             status.textContent = "Tokenet er ugyldigt eller udløbet.";
         }
@@ -130,6 +148,8 @@
 
             token = "";
             tabel.replaceChildren();
+            opsummering.hidden = true;
+            sensorantal.replaceChildren();
             status.textContent = "Log ind for at se sensorhændelser.";
             reminderStatus.textContent = "";
             loginStatus.textContent = "Logger ind...";
@@ -179,7 +199,7 @@
             henter = true;
 
             try {
-                const svar = await fetch("/api/events", {
+                const svar = await fetch("/api/events?opsummering=1", {
                     headers: {
                         "Authorization": "Bearer " + token
                     },
@@ -198,7 +218,7 @@
                 const data = await svar.json();
                 tabel.replaceChildren();
 
-                for (const haendelse of data) {
+                for (const haendelse of data.haendelser) {
                     const raekke = tabel.insertRow();
 
                     raekke.insertCell().textContent = haendelse.id;
@@ -219,7 +239,15 @@ raekke.insertCell().textContent = tekst;
                             .toLocaleString("da-DK");
                 }
 
-                status.textContent = data.length === 0
+                sensorantal.replaceChildren();
+                for (const sensor of data.sensoropsummering) {
+                    const raekke = sensorantal.insertRow();
+                    raekke.insertCell().textContent = sensor.sensor_id;
+                    raekke.insertCell().textContent = sensor.antal_haendelser;
+                }
+                opsummering.hidden = false;
+
+                status.textContent = data.haendelser.length === 0
                     ? "Der er endnu ingen hændelser."
                     : "Viser de seneste hændelser. Opdateres automatisk.";
             } catch (fejl) {
