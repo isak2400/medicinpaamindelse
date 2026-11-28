@@ -2,7 +2,7 @@ import time
 
 import requests
 
-ESP_URL = "http://192.168.137.154:8080/afstand"
+ESP_URL = "http://192.168.137.26:8080/afstand"
 API_URL = "http://127.0.0.1:5000/api/events"
 
 

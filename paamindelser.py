@@ -6,7 +6,7 @@ import requests
 
 from sensor_reader import send_bip, laes_laagstatus
 
-MOTOR_BASE_URL = "http://192.168.137.154:8080"
+MOTOR_BASE_URL = "http://192.168.137.26:8080"
 
 
 def database():
