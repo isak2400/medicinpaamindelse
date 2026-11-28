@@ -66,7 +66,11 @@ Dette er prototypens håndtering af forbindelsestab, ikke en garanti for leverin
 `REED-01` er det eksisterende ID for magnetsensoren. Afstandsgrænsen er valgt ud fra
 vores testopstilling: under 10 cm med beholder og over 100 cm uden beholder.
 Ingen gyldig afstandsmåling giver en ukendt tilstand, som ikke gemmes som en ny fjernelse.
-Hjemmesiden viser de seneste 20 hændelser. Den viser tilstande, ikke centimeter.
+Hjemmesiden viser de seneste 20 hændelser som tilstande. Sensoropsummeringen
+viser antallet af registrerede hændelser pr. sensor i hele databasen og
+opdateres sammen med hændelsestabellen. PostgreSQL grupperer hændelserne med
+`GROUP BY sensor_id` og viser sensorer med mindst to hændelser ved hjælp af
+`HAVING COUNT(*) >= 2`.
 
 ## Projektfiler
 
@@ -76,7 +80,7 @@ Hjemmesiden viser de seneste 20 hændelser. Den viser tilstande, ikke centimeter
 | `sensor_reader.py` | USB-kommunikation, buzzerkvitteringer og kø til sensorhændelser |
 | `paamindelser.py` | Databasekontrol af tidspunkter samt start, forlængelse og stop af alarmer |
 | `afstand_reader.py` | Henter afstandstilstand via Wi-Fi og sender ændringer til Flask-API'et |
-| `templates/index.html` | Hjemmeside med login, påmindelser og hændelsestabel |
+| `templates/index.html` | Hjemmeside med login, påmindelser, sensoropsummering og hændelsestabel |
 | `create_user.py` | Manuel oprettelse af webbrugere med hashet adgangskode |
 | `test_login.py` | Manuel test af login, administratoradgang og sensor-API |
 | `database/schema.sql` | Den oprindelige, endnu ufuldstændige databasestruktur |
@@ -101,55 +105,42 @@ USB-porten er angivet i `sensor_reader.py`. Kontrollér den med:
 ls /dev/serial/by-id/
 ```
 
-ESP32 nr. 2 viser sin IP-adresse ved opstart i Thonny. DHCP kan ændre adressen.
-Opdatér derfor begge steder på Pi'en ved adresseændring:
+ESP32 nr. 2 bruger den faste adresse `192.168.137.26` i testopstillingen og viser
+adressen ved opstart i Thonny. Hvis opsætningen flyttes til et andet net, skal
+adressen tilpasses netværket og opdateres begge steder på Pi'en:
 
 - `MOTOR_BASE_URL` i `paamindelser.py`: `http://ESP32_IP:8080`
 - `ESP_URL` i `afstand_reader.py`: `http://ESP32_IP:8080/afstand`
 
-Erstat `ESP32_IP` med den aktuelle adresse. Adresserne i repository'et kan være
-ældre end den senest afprøvede opstilling. Faste adresser/DHCP-reservationer på
-projektnetværket skal koordineres med netværksopsætningen.
+Erstat `ESP32_IP` med ESP32'ens adresse i den aktuelle opstilling.
 
-### 2. Start Flask og USB-kommunikation
+### 2. Kontrollér tjenesterne på Pi'en
 
-Kør i en terminal på Pi'en:
+Flask, afstandslæseren og Nginx kører som systemd-tjenester i testopstillingen.
 
 ```bash
-cd ~/medicinpaamindelse
-source .venv/bin/activate
-python app.py
+systemctl is-active medicin-app medicin-afstand nginx
 ```
 
-Dette starter også USB-læseren, API-senderen og påmindelsestråden.
-Start ikke `sensor_reader.py` separat; kun én proces skal eje USB-porten.
-
-### 3. Start afstandslæseren
-
-Kør i en anden terminal på Pi'en:
+`medicin-app` starter også USB-læseren, API-senderen og påmindelsestråden.
+Start ikke `sensor_reader.py` separat, da kun én proces skal eje USB-porten.
+Hvis en tjeneste fejler efter opstart, kan loggene for den aktuelle opstart
+læses med:
 
 ```bash
-cd ~/medicinpaamindelse
-source .venv/bin/activate
-python afstand_reader.py
+sudo journalctl -b -u medicin-app -u medicin-afstand -u nginx -n 60 --no-pager
 ```
 
-Begge terminaler skal forblive åbne i den nuværende manuelle opsætning.
-Ctrl+C stopper programmet i den pågældende terminal.
+### 3. Åbn hjemmesiden fra projektklienten
 
-### 4. Åbn hjemmesiden fra pc'en
+Åbn [hjemmesiden over HTTPS](https://192.168.10.10/) fra Ubuntu-klienten.
+Klienten skal have tillid til projektets certifikatudsteder. Nginx modtager
+HTTPS og videresender forespørgsler til Flask på Pi'ens `127.0.0.1:5000`.
 
-Flask lytter aktuelt kun på Pi'ens `127.0.0.1:5000`.
-VS Code Remote SSH kan videresende porten. Alternativt kan følgende køres i
-Windows PowerShell:
-
-```powershell
-ssh -N -o ExitOnForwardFailure=yes -L 5001:127.0.0.1:5000 isak@medicin-server.local
-```
-
-Lad vinduet stå åbent, og åbn [hjemmesiden gennem SSH-tunnelen](http://127.0.0.1:5001).
-Hvis `.local` ikke kan findes, skal Pi'ens aktuelle netværksadresse bruges.
-Den færdige adgang via projektnetværk og HTTPS er under udarbejdelse.
+Efter genstartstesten den 28. november 2026 var alle tre tjenester aktive,
+og appen havde åbnet USB-porten til magnetsensoren. Fra Ubuntu-klienten kunne
+vi åbne hjemmesiden over HTTPS og se nye hændelser fra både `REED-01` og
+`AFSTAND-01` uden at genstarte webtjenesterne manuelt.
 
 ## Database, biblioteker og brugere
 
@@ -188,7 +179,8 @@ Den nuværende testdatabase har webbrugerne:
 | `mustafa` | `hjemmepleje` |
 
 Begge kan se hændelser og oprette påmindelser efter login. Administratoren kan
-desuden hente brugerlisten. Kontiene oprettes ikke automatisk ved at klone repository'et.
+desuden hente brugerlisten via `GET /api/admin/users`. Kontiene oprettes ikke
+automatisk ved at klone repository'et.
 
 Login udsteder et tilfældigt Bearer Token med en gyldighed på én time.
 Databasen gemmer tokenets SHA-256-hash og brugerens hashede adgangskode.
@@ -200,7 +192,8 @@ Databasen gemmer tokenets SHA-256-hash og brugerens hashede adgangskode.
 | Metode og sti | Formål | Adgang |
 | --- | --- | --- |
 | `POST /api/login` | Udsteder token efter login | Brugernavn og adgangskode |
-| `GET /api/events` | Seneste sensorhændelser | Bearer Token |
+| `GET /api/events` | Seneste 20 sensorhændelser | Bearer Token |
+| `GET /api/events?opsummering=1` | Seneste 20 hændelser og samlet antal pr. sensor med mindst to hændelser | Bearer Token |
 | `POST /api/events` | Gemmer en binær sensorhændelse | Intet tokenkrav i nuværende lokale opsætning |
 | `POST /api/reminders` | Opretter et fremtidigt tidspunkt med tidszone | Bearer Token |
 | `GET /api/admin/users` | Viser ID, brugernavn og rolle | Bearer Token og administratorrolle |
@@ -222,7 +215,7 @@ Den samlede funktion er manuelt afprøvet i udviklingsopstillingen med rigtig ma
 Begge loddede enheder er desuden funktionstestet hver for sig.
 Gentag testen efter montering i de endelige kabinetter:
 
-1. Start begge ESP32'er og de to Python-programmer på Pi'en.
+1. Start begge ESP32'er, og kontrollér tjenesterne på Pi'en.
 2. Luk boksen: `REED-01` skal vise 0/låg lukket.
 3. Stil testbeholderen på plads: `AFSTAND-01` skal vise 0.
 4. Log ind og opret en ny påmindelse cirka ét minut fremme.
@@ -231,6 +224,8 @@ Gentag testen efter montering i de endelige kabinetter:
    og hjemmesiden viser låg åbent.
 7. Luk igen: den afsluttede alarm må ikke starte igen.
 8. Flyt beholderen: hjemmesiden skal vise beholder fjernet.
+9. Sammenlign sensoropsummeringens tal med optællingen i PostgreSQL.
+   Skift lågtilstanden, og kontrollér, at optællingen for `REED-01` stiger.
 
 Manuel login-test køres, mens `app.py` kører:
 
@@ -253,14 +248,12 @@ Følgende skal færdiggøres eller bekræftes før aflevering:
 
 - Samlet databaseskema og reproducerbar installation.
 - Pytest-tests og versionsfastlåste Python-afhængigheder.
-- SQL-opsummering med `GROUP BY`/`HAVING` og visning på hjemmesiden.
-- Projektnetværk med to routere/MLS, OSPF, VLAN, faste adresser og sikkerhedstiltag.
-- Linux-hardening, rettigheder, logging, firewall og automatisk opstart.
-- HTTPS og vurdering af enhedsgodkendelse.
+- Vurdering af enhedsgodkendelse for ESP32's lokale HTTP-endpoints.
 - Sluttest i kabinetter og opdateret rapport/testlog.
 
-Netværk og Linux er under udarbejdelse. Kravene markeres først færdige,
-når de er gennemført og dokumenteret.
+HTTPS fra projektklienten, OSPF, VLAN, SSH-adgang med ACL og den faste
+ESP32-adresse er afprøvet i projektopstillingen. Sensoropsummeringen er afprøvet
+på hjemmesiden og sammenlignet med optællingen i PostgreSQL.
 
 ## Automatisk databasebackup
 
