@@ -182,6 +182,8 @@ Begge kan se hændelser og oprette påmindelser efter login. Administratoren kan
 desuden hente brugerlisten via `GET /api/admin/users`. Kontiene oprettes ikke
 automatisk ved at klone repository'et.
 
+Kun brugere med rollen `administrator` kan se **Brugeroversigt** lige under loginfeltet på hjemmesiden.
+
 Login udsteder et tilfældigt Bearer Token med en gyldighed på én time.
 Databasen gemmer tokenets SHA-256-hash og brugerens hashede adgangskode.
 
