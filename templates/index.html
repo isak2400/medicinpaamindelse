@@ -69,6 +69,20 @@
         <p id="login-status" role="status"></p>
     </form>
 
+    <section id="brugeroversigt" hidden>
+        <h2>Brugeroversigt</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Brugernavn</th>
+                    <th scope="col">Rolle</th>
+                </tr>
+            </thead>
+            <tbody id="brugere"></tbody>
+        </table>
+    </section>
+
     <form id="reminder-form">
         <h2>Medicinpåmindelse til testborgeren</h2>
 
@@ -121,6 +135,8 @@
         const loginForm = document.getElementById("login-form");
         const loginButton = document.getElementById("login-button");
         const loginStatus = document.getElementById("login-status");
+        const brugeroversigt = document.getElementById("brugeroversigt");
+        const brugere = document.getElementById("brugere");
         const status = document.getElementById("status");
         const tabel = document.getElementById("haendelser");
         const opsummering = document.getElementById("sensoropsummering");
@@ -129,8 +145,14 @@
         const reminderButton = document.getElementById("reminder-button");
         const reminderStatus = document.getElementById("reminder-status");
 
+        function skjulBrugeroversigt() {
+            brugeroversigt.hidden = true;
+            brugere.replaceChildren();
+        }
+
         function kraevNytLogin() {
             token = "";
+            skjulBrugeroversigt();
             tabel.replaceChildren();
             opsummering.hidden = true;
             sensorantal.replaceChildren();
@@ -147,6 +169,7 @@
             }
 
             token = "";
+            skjulBrugeroversigt();
             tabel.replaceChildren();
             opsummering.hidden = true;
             sensorantal.replaceChildren();
@@ -182,6 +205,7 @@
                 token = data.access_token;
                 loginStatus.textContent = "Du er logget ind.";
 
+                void hentBrugere(token);
                 await hentHaendelser();
             } catch (fejl) {
                 loginStatus.textContent = "Kunne ikke gennemføre login.";
@@ -190,6 +214,43 @@
                 loginButton.disabled = false;
             }
         });
+
+        async function hentBrugere(loginToken) {
+            try {
+                const svar = await fetch("/api/admin/users", {
+                    headers: {
+                        "Authorization": "Bearer " + loginToken
+                    },
+                    cache: "no-store"
+                });
+
+                if (loginToken !== token || svar.status === 401 || svar.status === 403) {
+                    return;
+                }
+                if (!svar.ok) {
+                    throw new Error("Brugeroversigten kunne ikke hentes");
+                }
+
+                const data = await svar.json();
+                if (loginToken !== token) {
+                    return;
+                }
+
+                for (const bruger of data) {
+                    const raekke = brugere.insertRow();
+                    raekke.insertCell().textContent = bruger.id;
+                    raekke.insertCell().textContent = bruger.username;
+                    raekke.insertCell().textContent = bruger.role;
+                }
+                brugeroversigt.hidden = false;
+            } catch (fejl) {
+                if (loginToken === token) {
+                    skjulBrugeroversigt();
+                    loginStatus.textContent =
+                        "Du er logget ind. Brugeroversigten kunne ikke hentes.";
+                }
+            }
+        }
 
         async function hentHaendelser() {
             if (!token || henter) {
