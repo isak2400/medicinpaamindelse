@@ -14,7 +14,7 @@ Foreløbig oversigt på ugeniveau, rekonstrueret ud fra arbejdsforløbet. Period
 | 4. Netværk og Linux | Mustafa | ███ | ███ | ███ | ███ | | | |
 | 5. Test | Fælles | | | ███ | ███ | | | |
 | 6. Rapport | Isak | | | ███ | ███ | | | |
-| 7. Eksamensforberedelse | Fælles | | | | ███ (2/12) | ███ | ███ | ███ |
+| 7. Eksamensforberedelse | Fælles | | | | ███ | ███ | ███ | ███ |
 
 **███** viser, at der arbejdes med opgaven i den pågældende periode. Tidslinjen omfatter kun mandag–fredag. Markeringen `███ (2/12)` gælder kun den 2. december. Markeringen angiver ikke, at der arbejdes på opgaven hver dag eller på fuld tid.
 
